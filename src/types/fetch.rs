@@ -266,4 +266,52 @@ impl Fetch {
             unreachable!()
         }
     }
+
+    /// Extract the `X-GM-THRID` of a `FETCH` response
+    ///
+    /// See [Access to the Gmail thread ID: X-GM-THRID](https://developers.google.com/workspace/gmail/imap/imap-extensions#access_to_gmail_thread_ids_x-gm-thrid)
+    /// for details.
+    pub fn gmail_thr_id(&self) -> Option<&u64> {
+        if let Response::Fetch(_, attrs) = self.response.parsed() {
+            attrs.iter().find_map(|av| match av {
+                AttributeValue::GmailThrId(id) => Some(id),
+                _ => None,
+            })
+        } else {
+            unreachable!()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::BytesMut;
+
+    use super::*;
+
+    fn parse_fetch(response: &str) -> Fetch {
+        let bytes = BytesMut::from(response.as_bytes());
+        let response = ResponseData::try_new(bytes, |bytes| {
+            let (remaining, response) = imap_proto::parser::parse_response(bytes).unwrap();
+            assert!(remaining.is_empty());
+            Ok::<_, ()>(response)
+        })
+        .unwrap();
+
+        Fetch::new(response)
+    }
+
+    #[test]
+    fn extracts_gmail_thread_id() {
+        let fetch = parse_fetch("* 1 FETCH (UID 7 X-GM-THRID 1278455344230334865)\r\n");
+
+        assert_eq!(fetch.gmail_thr_id(), Some(&1278455344230334865));
+    }
+
+    #[test]
+    fn gmail_thread_id_is_absent_when_not_fetched() {
+        let fetch = parse_fetch("* 1 FETCH (UID 7)\r\n");
+
+        assert_eq!(fetch.gmail_thr_id(), None);
+    }
 }
